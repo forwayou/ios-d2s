@@ -53,4 +53,4 @@ out.extend(b'SEANDROIDENFORCE\0\0\0\0')
 with open(sys.argv[4], 'wb') as f:
     f.write(out)
 
-print(f"[+] Başarıyla üretildi: {sys.argv[4]} ({len(out)} bytes)")
+print(f"[+] Created successfully: {sys.argv[4]} ({len(out)} bytes)")

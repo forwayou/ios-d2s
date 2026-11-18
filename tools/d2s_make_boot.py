@@ -109,7 +109,7 @@ def main():
         str(REPO_ROOT / "tools" / "d2s_mkboot.py"),
         str(args.stock),
         str(kblob_path),
-        "/dev/null",
+        os.devnull,
         str(args.out)
     ])
     print(f"\n[+] SUCCESS: Created {args.out} ({args.out.stat().st_size} bytes)")
