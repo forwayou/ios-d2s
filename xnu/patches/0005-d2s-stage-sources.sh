@@ -45,7 +45,7 @@ support_files=(
     pexpert/pexpert/arm64/SWEET.h
 )
 
-preexisting_files=()
+preexisting_files=("__none__")
 for source in "${support_files[@]}"; do
     if [[ -e "${source}" ]]; then
         preexisting_files+=("${source}")
@@ -56,6 +56,7 @@ is_preexisting() {
     local candidate="$1"
     local source
     for source in "${preexisting_files[@]}"; do
+        [[ "${source}" == "__none__" ]] && continue
         if [[ "${source}" == "${candidate}" ]]; then
             return 0
         fi
