@@ -19,8 +19,6 @@ support_files=(
     bsd/pthread/sweet_pthread_init.c
     bsd/pthread/sweet_pthread_support.c
     bsd/pthread/sweet_pthread_synch.c
-    bsd/sweet_hfs/sweet_hfs_compat.h
-    bsd/sweet_hfs/sweet_hfs_iokit.c
     config/MASTER.arm64.a5xelte
     iokit/Kernel/arm/SweetCPU.cpp
     iokit/Kernel/arm/SweetPlatformExpert.cpp
