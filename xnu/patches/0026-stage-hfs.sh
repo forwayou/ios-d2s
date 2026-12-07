@@ -49,6 +49,19 @@ text = text[:i] + '#if CONFIG_PROTECT\n' + text[i:j].rstrip('\n') + '\n#endif\n\
 path.write_text(text)
 PY
 
+# The aggregate D2S patch overlaps this integration patch, so dxb may skip the
+# full patch atomically. Stage its standalone HFS build files independently.
+hfs_patch=../patches/0026-sweet-builtin-hfs.patch
+for source in \
+    bsd/sweet_hfs/sweet_hfs_compat.h \
+    bsd/sweet_hfs/sweet_hfs_iokit.c; do
+    if ! git -c apply.whitespace=nowarn apply --check --include="${source}" "${hfs_patch}"; then
+        echo "Cannot stage required HFS integration source: ${source}" >&2
+        exit 1
+    fi
+    git -c apply.whitespace=nowarn apply --include="${source}" "${hfs_patch}"
+done
+
 # Kernel builds use -nostdinc; HFS's kext-config.h needs the SDK's target macros.
 hfs_sdk=$(xcrun --sdk macosx --show-sdk-path)
 cp "$hfs_sdk/usr/include/TargetConditionals.h" bsd/sweet_hfs/
