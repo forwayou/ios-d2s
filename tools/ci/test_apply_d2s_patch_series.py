@@ -59,19 +59,85 @@ class ApplyD2SPatchSeriesTests(unittest.TestCase):
 
     def test_accepts_overlay_hunk_only_when_manifest_hash_matches(self):
         overlay_file = self.root / "board.txt"
-        overlay_file.write_text("later D2S implementation\n")
+        overlay_file.write_text("before one\nafter one\nbefore two\nafter two\n")
         digest = hashlib.sha256(overlay_file.read_bytes()).hexdigest()
         manifest = self.root / "overlay-manifest.txt"
         manifest.write_text(f"{digest}  board.txt\n")
         paths = overlay_paths_from_manifest(self.root, manifest)
         self.assertEqual(
             apply_required_patch(self.root, PATCH, "0125-d2s-test.patch", paths),
-            "OVERLAY_VERIFIED",
+            "OVERLAY_EQUIVALENT",
         )
 
         manifest.write_text(f"{'0' * 64}  board.txt\n")
         with self.assertRaisesRegex(PatchApplyError, "differs from its manifest"):
             overlay_paths_from_manifest(self.root, manifest)
+
+    def test_rejects_manifest_file_when_added_patch_lines_are_missing(self):
+        overlay_file = self.root / "board.txt"
+        overlay_file.write_text("later D2S implementation\n")
+        digest = hashlib.sha256(overlay_file.read_bytes()).hexdigest()
+        manifest = self.root / "overlay-manifest.txt"
+        manifest.write_text(f"{digest}  board.txt\n")
+        paths = overlay_paths_from_manifest(self.root, manifest)
+        with self.assertRaisesRegex(PatchApplyError, "verified in the D2S overlay"):
+            apply_required_patch(self.root, PATCH, "0125-d2s-test.patch", paths)
+
+    def test_accepts_explicit_d2s_framebuffer_equivalent(self):
+        path = self.root / "iokit/Kernel/arm/SweetFramebuffer.cpp"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "#if defined(D2S)\n"
+            "\t\tif (step == 0) {\n"
+            "\t\t\tfb->fFadeStep = 7;\n"
+            "\t\t\tmemset((void *)fb->fPixels, 0, (size_t)fb->fHeight * fb->fRowBytes);\n"
+            "\t\t}\n"
+            "\t\tIOLockUnlock(fb->fLock);\n"
+            "\t\tsender->setTimeoutUS(SWEET_FB_VSYNC_US);\n"
+            "\t\treturn;\n"
+            "#endif\n"
+        )
+        hunk = b"""diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -1,2 +1,5 @@
+ context
++#if defined(D2S)
++\tstep = 7;
++#endif
+ end
+"""
+        self.assertEqual(
+            apply_required_patch(
+                self.root,
+                hunk,
+                "0125-d2s-note10-board.patch",
+                {"iokit/Kernel/arm/SweetFramebuffer.cpp"},
+            ),
+            "OVERLAY_EQUIVALENT",
+        )
+
+    def test_rejects_unrecognized_framebuffer_overlay_variant(self):
+        path = self.root / "iokit/Kernel/arm/SweetFramebuffer.cpp"
+        path.parent.mkdir(parents=True)
+        path.write_text("unrelated\n")
+        hunk = b"""diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -1,2 +1,5 @@
+ context
++#if defined(D2S)
++\tstep = 7;
++#endif
+ end
+"""
+        with self.assertRaisesRegex(PatchApplyError, "verified in the D2S overlay"):
+            apply_required_patch(
+                self.root,
+                hunk,
+                "0125-d2s-note10-board.patch",
+                {"iokit/Kernel/arm/SweetFramebuffer.cpp"},
+            )
 
 
 if __name__ == "__main__":

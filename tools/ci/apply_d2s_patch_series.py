@@ -68,10 +68,57 @@ def git_apply(root, patch_data, reverse=False, check=False):
         )
 
 
+def hunk_added_lines(hunk):
+    lines = []
+    in_hunk = False
+    for line in hunk.splitlines():
+        if line.startswith(b"@@ "):
+            in_hunk = True
+            continue
+        if not in_hunk or line.startswith(b"+++"):
+            continue
+        if line.startswith(b"+"):
+            lines.append(line[1:])
+    return lines
+
+
+def added_lines_are_present(root, path, hunk):
+    target = (root / path).read_bytes().splitlines()
+    additions = hunk_added_lines(hunk)
+    if not additions:
+        return False
+    position = 0
+    for addition in additions:
+        try:
+            position = target.index(addition, position) + 1
+        except ValueError:
+            return False
+    return True
+
+
+def known_overlay_equivalent(root, patch_name, path, hunk):
+    if (
+        patch_name != "0125-d2s-note10-board.patch"
+        or path != "iokit/Kernel/arm/SweetFramebuffer.cpp"
+        or hunk_added_lines(hunk)
+        != [b"#if defined(D2S)", b"\tstep = 7;", b"#endif"]
+    ):
+        return False
+
+    source = (root / path).read_text()
+    required = (
+        "#if defined(D2S)\n\t\tif (step == 0) {",
+        "\t\t\tfb->fFadeStep = 7;",
+        "\t\t\tmemset((void *)fb->fPixels, 0, (size_t)fb->fHeight * fb->fRowBytes);",
+        "\t\tIOLockUnlock(fb->fLock);\n\t\tsender->setTimeoutUS(SWEET_FB_VSYNC_US);\n\t\treturn;\n#endif",
+    )
+    return all(fragment in source for fragment in required)
+
+
 def apply_required_patch(root, patch_data, patch_name, overlay_paths=frozenset()):
     hunks = patch_hunks(patch_data, patch_name)
     applied_any = False
-    overlay_verified = False
+    overlay_equivalent = False
     for hunk_number, (path, hunk) in enumerate(hunks, start=1):
         forward = git_apply(root, hunk, check=True)
         if forward.returncode == 0:
@@ -86,20 +133,26 @@ def apply_required_patch(root, patch_data, patch_name, overlay_paths=frozenset()
 
         reverse = git_apply(root, hunk, reverse=True, check=True)
         if reverse.returncode != 0:
-            if path in overlay_paths:
-                overlay_verified = True
+            if (
+                path in overlay_paths
+                and (
+                    added_lines_are_present(root, path, hunk)
+                    or known_overlay_equivalent(root, patch_name, path, hunk)
+                )
+            ):
+                overlay_equivalent = True
                 print(
-                    f"OVERLAY_VERIFIED {patch_name} hunk {hunk_number}: "
-                    f"{path} is byte-verified against the D2S overlay"
+                    f"OVERLAY_EQUIVALENT {patch_name} hunk {hunk_number}: "
+                    f"added lines or an explicit D2S equivalent are present in {path}"
                 )
                 continue
             detail = forward.stderr.strip() or reverse.stderr.strip()
             raise PatchApplyError(
-                f"{patch_name} hunk {hunk_number} is neither applicable nor "
-                f"already present: {detail}"
+                f"{patch_name} hunk {hunk_number} is neither applicable "
+                f"nor verified in the D2S overlay: {detail}"
             )
-    if overlay_verified:
-        return "OVERLAY_VERIFIED"
+    if overlay_equivalent:
+        return "OVERLAY_EQUIVALENT"
     return "APPLIED" if applied_any else "ALREADY_APPLIED"
 
 

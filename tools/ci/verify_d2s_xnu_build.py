@@ -106,7 +106,7 @@ def verify_target(args):
         if not separator or status not in {
             "APPLIED",
             "ALREADY_APPLIED",
-            "OVERLAY_VERIFIED",
+            "OVERLAY_EQUIVALENT",
         }:
             fail(f"invalid patch application record: {line!r}")
         if name in patch_status:
