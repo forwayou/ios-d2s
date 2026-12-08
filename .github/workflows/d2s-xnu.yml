@@ -7,6 +7,7 @@ on:
     paths:
       - "xnu/patches/**"
       - "xnu/d2s/**"
+      - "tools/ci/**"
       - ".github/workflows/d2s-xnu.yml"
 
 concurrency:

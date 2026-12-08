@@ -25,6 +25,10 @@ REQUIRED_D2S_OBJECTS = (
     "sweet_amfi",
     "sweetbattery",
     "sweetframebuffer",
+    "sweethid",
+    "iohidevent",
+    "iohideventservicequeue",
+    "iohideventserviceuserclient",
 )
 
 
@@ -87,12 +91,29 @@ def verify_target(args):
             fail(f"D2S IOKit source is not registered: {source}")
         require_file(args.xnu / source, f"staged D2S source {source}")
 
+    arm64_iokit_files = args.xnu / "iokit/conf/files.arm64"
+    require_file(arm64_iokit_files, "ARM64 IOKit XNU file list")
+    arm64_iokit_manifest = arm64_iokit_files.read_text()
+    for source in (
+        "iokit/Kernel/arm/hid/SweetHID.cpp",
+        "iokit/Kernel/arm/hid/IOHIDEvent.cpp",
+        "iokit/Kernel/arm/hid/IOHIDEventServiceQueue.cpp",
+        "iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp",
+    ):
+        if source not in arm64_iokit_manifest:
+            fail(f"D2S HID source is not registered: {source}")
+        require_file(args.xnu / source, f"staged D2S HID source {source}")
+    require_file(
+        args.xnu / "iokit/Kernel/arm/hid/IOHIDEventService.h",
+        "D2S HID event-service interface",
+    )
+
     for stem in REQUIRED_D2S_OBJECTS:
         if not any(
             path.is_file() and path.name.lower().startswith(stem) and path.suffix == ".o"
             for path in args.objects.rglob("*")
         ):
-            fail(f"the D2S overlay object {stem} was not compiled")
+            fail(f"required D2S object {stem} was not compiled")
 
     expected_patches = {
         path.name for path in args.patch_source.glob("*-d2s-*.patch")

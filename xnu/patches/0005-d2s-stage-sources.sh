@@ -49,6 +49,36 @@ support_files=(
     config/MASTER.arm64.a5xelte
     iokit/Kernel/arm/SweetCPU.cpp
     iokit/Kernel/arm/SweetPlatformExpert.cpp
+    # Shared HID event-service sources and headers required by D2S SweetHID.
+    iokit/Kernel/arm/hid/IOGraphicsTypes.h
+    iokit/Kernel/arm/hid/IOHIDDebug.h
+    iokit/Kernel/arm/hid/IOHIDDeviceKeys.h
+    iokit/Kernel/arm/hid/IOHIDDeviceTypes.h
+    iokit/Kernel/arm/hid/IOHIDEvent.cpp
+    iokit/Kernel/arm/hid/IOHIDEvent.h
+    iokit/Kernel/arm/hid/IOHIDEventData.h
+    iokit/Kernel/arm/hid/IOHIDEventFieldDefs.h
+    iokit/Kernel/arm/hid/IOHIDEventMacroDefs.h
+    iokit/Kernel/arm/hid/IOHIDEventService.h
+    iokit/Kernel/arm/hid/IOHIDEventServiceKeys.h
+    iokit/Kernel/arm/hid/IOHIDEventServiceKeys_Private.h
+    iokit/Kernel/arm/hid/IOHIDEventServiceQueue.cpp
+    iokit/Kernel/arm/hid/IOHIDEventServiceQueue.h
+    iokit/Kernel/arm/hid/IOHIDEventServiceTypes.h
+    iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp
+    iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.h
+    iokit/Kernel/arm/hid/IOHIDEventStructDefs.h
+    iokit/Kernel/arm/hid/IOHIDEventTypes.h
+    iokit/Kernel/arm/hid/IOHIDFamilyTrace.h
+    iokit/Kernel/arm/hid/IOHIDKeys.h
+    iokit/Kernel/arm/hid/IOHIDParameter.h
+    iokit/Kernel/arm/hid/IOHIDPrivateKeys.h
+    iokit/Kernel/arm/hid/IOHIDProperties.h
+    iokit/Kernel/arm/hid/IOHIDShared.h
+    iokit/Kernel/arm/hid/IOHIDTypes.h
+    iokit/Kernel/arm/hid/IOHIDUsageTables.h
+    iokit/Kernel/arm/hid/IOLLEvent.h
+    iokit/Kernel/arm/hid/ev_keymap.h
     libkern/crypto/sweet_aes.c
     libkern/crypto/sweet_aes_ct.c
     libkern/crypto/sweet_aes_ct_cbcdec.c

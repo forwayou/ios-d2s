@@ -33,6 +33,7 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         (self.xnu / "bsd/kern").mkdir(parents=True)
         (self.xnu / "bsd/dev").mkdir(parents=True)
         (self.xnu / "iokit/Kernel/arm").mkdir(parents=True)
+        (self.xnu / "iokit/Kernel/arm/hid").mkdir(parents=True)
         self.objects.mkdir()
         self.patch_source.mkdir()
         (self.overlay_source / "bsd").mkdir(parents=True)
@@ -61,12 +62,24 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
             "iokit/Kernel/arm/B2LHakiosWLAN.cpp",
             "iokit/Kernel/arm/D2SGPU.cpp",
         )
+        hid_sources = (
+            "iokit/Kernel/arm/hid/SweetHID.cpp",
+            "iokit/Kernel/arm/hid/IOHIDEvent.cpp",
+            "iokit/Kernel/arm/hid/IOHIDEventServiceQueue.cpp",
+            "iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp",
+        )
         (self.xnu / "bsd/conf/files").write_text("\n".join(bsd_sources))
         (self.xnu / "iokit/conf/files").write_text("\n".join(iokit_sources))
+        (self.xnu / "iokit/conf/files.arm64").write_text("\n".join(hid_sources))
         for source in bsd_sources + iokit_sources:
             path = self.xnu / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("test source\n")
+        for source in hid_sources[1:]:
+            (self.xnu / source).write_text("test source\n")
+        (self.xnu / "iokit/Kernel/arm/hid/IOHIDEventService.h").write_text(
+            "test interface\n"
+        )
         for name in (
             "B2LWifi.o",
             "D2SGPU.o",
@@ -75,10 +88,17 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
             "sweet_amfi.o",
             "SweetBattery.o",
             "SweetFramebuffer.o",
+            "SweetHID.o",
+            "IOHIDEvent.o",
+            "IOHIDEventServiceQueue.o",
+            "IOHIDEventServiceUserClient.o",
         ):
             (self.objects / name).write_bytes(b"object")
         (self.overlay_source / "bsd/b2l_hakios_net.c").write_text("d2s network\n")
         (self.overlay_source / "iokit/B2LWifi.cpp").write_text("bcm4375 driver\n")
+        hid_overlay = self.overlay_source / "iokit/Kernel/arm/hid/SweetHID.cpp"
+        hid_overlay.parent.mkdir(parents=True)
+        hid_overlay.write_text("D2S HID driver\n")
         for component in ("bsd", "iokit"):
             for source in (self.overlay_source / component).rglob("*"):
                 if source.is_file():
@@ -180,6 +200,32 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         result = self.run_verifier()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("d2s_files was not compiled", result.stderr)
+        self.assertFalse((self.out / "kernel.development.d2s").exists())
+
+    def test_rejects_build_missing_d2s_hid_object(self):
+        (self.objects / "IOHIDEventServiceUserClient.o").unlink()
+        result = self.run_verifier()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("iohideventserviceuserclient was not compiled", result.stderr)
+        self.assertFalse((self.out / "kernel.development.d2s").exists())
+
+    def test_rejects_missing_d2s_hid_service_interface(self):
+        (self.xnu / "iokit/Kernel/arm/hid/IOHIDEventService.h").unlink()
+        result = self.run_verifier()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("D2S HID event-service interface", result.stderr)
+        self.assertFalse((self.out / "kernel.development.d2s").exists())
+
+    def test_rejects_unregistered_d2s_hid_source(self):
+        manifest = self.xnu / "iokit/conf/files.arm64"
+        manifest.write_text(
+            manifest.read_text().replace(
+                "iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp", ""
+            )
+        )
+        result = self.run_verifier()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("D2S HID source is not registered", result.stderr)
         self.assertFalse((self.out / "kernel.development.d2s").exists())
 
     def test_rejects_unapplied_d2s_patch(self):
