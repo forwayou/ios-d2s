@@ -49,6 +49,8 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         )
         bsd_sources = (
             "bsd/kern/d2s_files.c",
+            "bsd/kern/sweet_amfi.c",
+            "bsd/dev/d2s_gpu.c",
             "bsd/dev/b2l_hakios_net.c",
             "bsd/dev/b2l_hakios_sta.c",
             "bsd/dev/b2l_hakios_apple80211.c",
@@ -65,7 +67,15 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
             path = self.xnu / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("test source\n")
-        for name in ("B2LWifi.o", "D2SGPU.o"):
+        for name in (
+            "B2LWifi.o",
+            "D2SGPU.o",
+            "a5xelte_touch.o",
+            "d2s_files.o",
+            "sweet_amfi.o",
+            "SweetBattery.o",
+            "SweetFramebuffer.o",
+        ):
             (self.objects / name).write_bytes(b"object")
         (self.overlay_source / "bsd/b2l_hakios_net.c").write_text("d2s network\n")
         (self.overlay_source / "iokit/B2LWifi.cpp").write_text("bcm4375 driver\n")
@@ -165,6 +175,13 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         self.assertIn("D2S WIFI", result.stderr)
         self.assertFalse((self.out / "kernel.development.d2s").exists())
 
+    def test_rejects_build_missing_d2s_source_object(self):
+        (self.objects / "d2s_files.o").unlink()
+        result = self.run_verifier()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("d2s_files was not compiled", result.stderr)
+        self.assertFalse((self.out / "kernel.development.d2s").exists())
+
     def test_rejects_unapplied_d2s_patch(self):
         self.patch_status.write_text("APPLIED 0125-d2s-test.patch\n")
         result = self.run_verifier()
@@ -177,6 +194,18 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         self.patch_status.write_text(
             "\n".join(
                 f"{'OVERLAY_EQUIVALENT' if index == 0 else 'APPLIED'} {path.name}"
+                for index, path in enumerate(names)
+            )
+            + "\n"
+        )
+        result = self.run_verifier()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_accepts_content_verified_d2s_patch(self):
+        names = sorted(self.patch_source.glob("*.patch"))
+        self.patch_status.write_text(
+            "\n".join(
+                f"{'CONTENT_VERIFIED' if index == 0 else 'APPLIED'} {path.name}"
                 for index, path in enumerate(names)
             )
             + "\n"

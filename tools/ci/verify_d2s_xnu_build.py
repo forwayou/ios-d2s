@@ -17,6 +17,15 @@ EXPECTED_BOARD = {
     "D2S_ALIVE_PHYS": "0x15850000",
     "D2S_TOUCH_HSI2C_PHYS": "0x104b0000",
 }
+REQUIRED_D2S_OBJECTS = (
+    "b2lwifi",
+    "d2sgpu",
+    "a5xelte_touch",
+    "d2s_files",
+    "sweet_amfi",
+    "sweetbattery",
+    "sweetframebuffer",
+)
 
 
 def fail(message):
@@ -78,7 +87,7 @@ def verify_target(args):
             fail(f"D2S IOKit source is not registered: {source}")
         require_file(args.xnu / source, f"staged D2S source {source}")
 
-    for stem in ("b2lwifi", "d2sgpu"):
+    for stem in REQUIRED_D2S_OBJECTS:
         if not any(
             path.is_file() and path.name.lower().startswith(stem) and path.suffix == ".o"
             for path in args.objects.rglob("*")
@@ -106,6 +115,7 @@ def verify_target(args):
         if not separator or status not in {
             "APPLIED",
             "ALREADY_APPLIED",
+            "CONTENT_VERIFIED",
             "OVERLAY_EQUIVALENT",
         }:
             fail(f"invalid patch application record: {line!r}")
@@ -166,7 +176,7 @@ def verify_target(args):
         "D2S board overrides: verified in patched A5XELTE.h",
         f"Required shared/D2S patches applied or verified against the D2S overlay: {len(expected_patches)}",
         f"D2S overlay files copied byte-for-byte and inventoried: {len(expected_overlay)}",
-        "D2S BSD/IOKit registrations and compiled B2LWifi/D2SGPU objects: verified",
+        "D2S BSD/IOKit registrations and compiled network, GPU, board, battery, and framebuffer objects: verified",
         f"darwin-xnu-build revision: {os.environ.get('DXB_SHA', 'not recorded')}",
         f"repository revision: {os.environ.get('GITHUB_SHA', 'local')}",
         f"workflow run: {os.environ.get('GITHUB_RUN_ID', 'local')}",

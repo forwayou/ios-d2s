@@ -9,8 +9,11 @@ from pathlib import Path
 
 from tools.ci.apply_d2s_patch_series import (
     PatchApplyError,
+    added_lines_are_present,
     apply_required_patch,
+    known_overlay_equivalent,
     overlay_paths_from_manifest,
+    patch_hunks,
 )
 
 
@@ -82,6 +85,13 @@ class ApplyD2SPatchSeriesTests(unittest.TestCase):
         paths = overlay_paths_from_manifest(self.root, manifest)
         with self.assertRaisesRegex(PatchApplyError, "verified in the D2S overlay"):
             apply_required_patch(self.root, PATCH, "0125-d2s-test.patch", paths)
+
+    def test_verifies_added_lines_when_non_overlay_context_changed(self):
+        (self.root / "board.txt").write_text(
+            "different context\nafter one\nmiddle\nafter two\n"
+        )
+        status = apply_required_patch(self.root, PATCH, "0131-d2s-test.patch")
+        self.assertEqual(status, "CONTENT_VERIFIED")
 
     def test_accepts_explicit_d2s_framebuffer_equivalent(self):
         path = self.root / "iokit/Kernel/arm/SweetFramebuffer.cpp"
@@ -197,6 +207,28 @@ class ApplyD2SPatchSeriesTests(unittest.TestCase):
                 "0125-d2s-note10-board.patch",
                 {"bsd/dev/a5xelte_touch.c"},
             )
+
+    def test_all_repository_d2s_overlay_hunks_are_content_verified(self):
+        repository = Path(__file__).resolve().parents[2]
+        overlay = repository / "xnu/d2s"
+        overlay_paths = {
+            path.relative_to(overlay).as_posix()
+            for path in overlay.rglob("*")
+            if path.is_file()
+        }
+        patches = sorted((repository / "xnu/patches").glob("*-d2s-*.patch"))
+        checked = 0
+        for patch in patches:
+            for path, hunk in patch_hunks(patch.read_bytes(), patch.name):
+                if path not in overlay_paths:
+                    continue
+                checked += 1
+                self.assertTrue(
+                    added_lines_are_present(overlay, path, hunk)
+                    or known_overlay_equivalent(overlay, patch.name, path, hunk),
+                    f"{patch.name} has an unverified overlay hunk for {path}",
+                )
+        self.assertGreater(checked, 0)
 
 
 if __name__ == "__main__":
