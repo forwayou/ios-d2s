@@ -40,6 +40,11 @@ PY
 # overlapping historical edits do not block the aggregate.
 support_files=(
     bsd/dev/sweet_sample.c
+    bsd/dev/sweet_keys.c
+    bsd/dev/sweet_touch.c
+    bsd/dev/sweet_rpmh.c
+    bsd/dev/sweet_spmi.c
+    bsd/dev/sweet_usb.c
     bsd/dev/a5xelte_emmc.c
     bsd/dev/sweet_ufs.c
     bsd/pthread/sweet_pthread_compat.h
@@ -47,8 +52,10 @@ support_files=(
     bsd/pthread/sweet_pthread_support.c
     bsd/pthread/sweet_pthread_synch.c
     config/MASTER.arm64.a5xelte
+    iokit/Kernel/arm/SweetEntitlements.cpp
     iokit/Kernel/arm/SweetCPU.cpp
     iokit/Kernel/arm/SweetPlatformExpert.cpp
+    iokit/Kernel/arm/SweetWatchdog.cpp
     # Shared HID event-service sources and headers required by D2S SweetHID.
     iokit/Kernel/arm/hid/IOGraphicsTypes.h
     iokit/Kernel/arm/hid/IOHIDDebug.h
@@ -87,6 +94,12 @@ support_files=(
     libkern/crypto/sweet_aes_ct_enc.c
     libkern/crypto/sweet_dec32le.c
     libkern/crypto/sweet_enc32le.c
+    libkern/crypto/sweet_sha1.c
+    libkern/crypto/sweet_dec32be.c
+    libkern/crypto/sweet_enc32be.c
+    libkern/crypto/sweet_sha2big.c
+    libkern/crypto/sweet_dec64be.c
+    libkern/crypto/sweet_enc64be.c
     libkern/crypto/sweet_md5.c
     osfmk/arm64/amcc_rorgn_common.c
     osfmk/arm64/amcc_rorgn_ppl.c
