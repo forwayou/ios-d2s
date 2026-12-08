@@ -1,0 +1,195 @@
+name: XNU D2S kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, d2s-bringup, d2s-smp]
+    paths:
+      - "xnu/patches/**"
+      - "xnu/d2s/**"
+      - ".github/workflows/d2s-xnu.yml"
+
+concurrency:
+  group: xnu-d2s-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+  MACOS_VERSION: "13.5"
+  KERNEL_CONFIG: DEVELOPMENT
+  ARCH_CONFIG: ARM64
+  MACHINE_CONFIG: A5XELTE
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate D2S build gates
+        run: |
+          python3 -m unittest tools.ci.test_verify_d2s_xnu_build -v
+          bash -n xnu/patches/0005-d2s-stage-sources.sh
+
+      - name: Install build dependencies and select Xcode 16
+        run: |
+          brew install jq gum bash cmake ninja
+          # darwin-xnu-build only checks for xcodes; Xcode is preinstalled here.
+          if ! command -v xcodes >/dev/null 2>&1; then
+            printf '#!/bin/sh\nexit 0\n' > "$(brew --prefix)/bin/xcodes"
+            chmod +x "$(brew --prefix)/bin/xcodes"
+          fi
+          XC=$(python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          apps = list(Path("/Applications").glob("Xcode_16*.app"))
+          def version(path):
+              match = re.search(r"Xcode_(\d+(?:\.\d+)*)", path.name)
+              return tuple(int(part) for part in match.group(1).split(".")) if match else ()
+          print(max(apps, key=version) if apps else "")
+          PY
+          )
+          if [ -z "$XC" ]; then
+            echo "Xcode 16.x is required for the pinned D2S XNU sources." >&2
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version | tee xcode-version.txt
+          echo "XCODE_VERSION=$(tr '\n' ' ' < xcode-version.txt)" >> "$GITHUB_ENV"
+          xcrun --find iig
+          xcrun --sdk macosx --show-sdk-path
+
+      - name: Stage pinned XNU build and D2S sources
+        run: |
+          git init -q dxb
+          git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
+          git -C dxb checkout -q FETCH_HEAD
+          test "$(git -C dxb rev-parse HEAD)" = "$DXB_SHA"
+          cp xnu/patches/*.patch dxb/patches/
+          cp xnu/patches/*.sh dxb/patches/
+          test -s xnu/d2s/xnu_core_changes.patch
+          cp -R xnu/d2s dxb/d2s-source
+          cp xnu/d2s/xnu_core_changes.patch dxb/patches/0000-d2s-core-changes.patch
+          test -s dxb/patches/0005-d2s-stage-sources.sh
+          test -s dxb/patches/0124-dreamlte-s8.patch
+          test -s dxb/patches/0125-d2s-note10-board.patch
+          printf '%s\n' 0124-dreamlte-s8.patch > dxb/d2s-patches-required.txt
+          for patch in xnu/patches/*-d2s-*.patch; do
+            basename "$patch" >> dxb/d2s-patches-required.txt
+          done
+          sort -o dxb/d2s-patches-required.txt dxb/d2s-patches-required.txt
+          test "$(wc -l < dxb/d2s-patches-required.txt | tr -d ' ')" = 11
+
+          # Apply the aggregate before darwin-xnu-build's bootstrap sed edits,
+          # then make required D2S-series patches fail closed instead of skip.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          build = Path("dxb/build.sh")
+          text = build.read_text()
+          marker = "    # xnu headers patch\n"
+          injected = """    if [[ -f "${WORK_DIR}/patches/0000-d2s-core-changes.patch" ]]; then
+              if [[ "${MACOS_VERSION}" != "13.5" || "${MACHINE_CONFIG}" != "A5XELTE" ]]; then
+                  echo "D2S requires XNU 8796.141.3 with the A5XELTE base config and D2S overrides." >&2
+                  exit 1
+              fi
+              (
+                  cd "${WORK_DIR}/xnu" &&
+                  bash "${WORK_DIR}/patches/0005-d2s-stage-sources.sh" &&
+                  git -c apply.whitespace=nowarn apply --check "${WORK_DIR}/patches/0000-d2s-core-changes.patch" &&
+                  git -c apply.whitespace=nowarn apply "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
+              )
+              rm -f "${WORK_DIR}/patches/0005-d2s-stage-sources.sh"
+              rm -f "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
+          fi
+
+          """
+          if text.count(marker) != 1:
+              raise SystemExit("Could not locate the pinned XNU patch insertion point.")
+          build.write_text(text.replace(marker, injected + marker))
+
+          text = build.read_text()
+          old_loop = "\n".join([
+              '        for PATCH in "${PATCH_DIR}"/*.patch; do',
+              '            if APPLY_CHECK=$(git apply --check "$PATCH" 2>&1); then',
+              '                running "Applying patch: ${PATCH}"',
+              '                git apply "$PATCH"',
+              '            else',
+              '                warning "Skipping patch ${PATCH} (already upstream, previously applied, or malformed): ${APPLY_CHECK}"',
+              '            fi',
+              '        done',
+          ]) + "\n"
+          new_loop = "\n".join([
+              '        D2S_PATCH_STATUS="${WORK_DIR}/d2s-patch-status.txt"',
+              '        : > "${D2S_PATCH_STATUS}"',
+              '        for PATCH in "${PATCH_DIR}"/*.patch; do',
+              '            PATCH_NAME="$(basename "${PATCH}")"',
+              '            if APPLY_CHECK=$(git apply --check "$PATCH" 2>&1); then',
+              '                running "Applying patch: ${PATCH}"',
+              '                git apply "$PATCH"',
+              '                if grep -Fqx "${PATCH_NAME}" "${WORK_DIR}/d2s-patches-required.txt"; then',
+              "                    printf 'APPLIED %s\\n' \"${PATCH_NAME}\" >> \"${D2S_PATCH_STATUS}\"",
+              '                fi',
+              '            else',
+              '                if grep -Fqx "${PATCH_NAME}" "${WORK_DIR}/d2s-patches-required.txt"; then',
+              '                    if git apply --reverse --check "$PATCH" >/dev/null 2>&1; then',
+              "                        printf 'ALREADY_APPLIED %s\\n' \"${PATCH_NAME}\" >> \"${D2S_PATCH_STATUS}\"",
+              '                    else',
+              '                        error "Required D2S patch failed to apply: ${PATCH_NAME}: ${APPLY_CHECK}"',
+              '                        exit 1',
+              '                    fi',
+              '                else',
+              '                    warning "Skipping patch ${PATCH} (already upstream, previously applied, or malformed): ${APPLY_CHECK}"',
+              '                fi',
+              '            fi',
+              '        done',
+          ]) + "\n"
+          if text.count(old_loop) != 1:
+              raise SystemExit("Could not locate the pinned patch loop for strict D2S patch checks.")
+          build.write_text(text.replace(old_loop, new_loop))
+          PY
+
+          # The generic ARMv8 baseline is intentional; the board identity comes
+          # from the D2S patch, not from compiler tuning or the shared base name.
+          sed -i '' "s/ARCHS=\"x86_64 arm64e\" VALID_ARCHS=\"x86_64 arm64e\"/ARCHS=arm64 VALID_ARCHS=arm64 OTHER_CFLAGS='-mkernel -nostdinc -Wno-packed -mcpu=cortex-a53 -march=armv8-a+crypto'/" dxb/build.sh
+          grep -q "VALID_ARCHS=arm64 OTHER_CFLAGS='-mkernel -nostdinc -Wno-packed -mcpu=cortex-a53" dxb/build.sh
+          ls dxb/patches
+
+      - name: Build D2S XNU kernel
+        working-directory: dxb
+        env:
+          MAKEFLAGS: -k
+        run: bash build.sh
+
+      - name: Verify D2S target and package kernel
+        run: |
+          python3 tools/ci/verify_d2s_xnu_build.py \
+            --xnu dxb/xnu \
+            --objects dxb/build/xnu.obj \
+            --kernel dxb/fakeroot/System/Library/Kernels/kernel.development.a5xelte \
+            --overlay-source xnu/d2s \
+            --overlay-manifest dxb/d2s-overlay-manifest.txt \
+            --patch-source xnu/patches \
+            --required-patches dxb/d2s-patches-required.txt \
+            --patch-status dxb/d2s-patch-status.txt \
+            --out out
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: xnu-kernel-d2s
+          path: |
+            out/kernel.development.d2s
+            out/BUILD_INFO.txt
+            out/D2S_PATCHES.txt
+            out/D2S_OVERLAY_FILES.txt
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

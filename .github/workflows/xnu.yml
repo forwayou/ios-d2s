@@ -16,11 +16,11 @@ on:
         description: make -k (collect all compile errors in one run)
         default: "true"
   push:
-    branches: [main, codex/a5xelte-bringup, s8-dreamlte, d2s-smp, d2s-bringup]
+    branches: [main, codex/a5xelte-bringup, s8-dreamlte]
     paths:
       - "xnu/patches/**"
-      - "xnu/d2s/**"
       - ".github/workflows/xnu.yml"
+      - "!xnu/patches/*-d2s-*"
 
 concurrency:
   group: xnu-${{ github.ref }}
@@ -51,42 +51,9 @@ jobs:
           if compgen -G "xnu/patches/*.sh" > /dev/null; then
             cp xnu/patches/*.sh dxb/patches/
           fi
-          # Stage D2S-only sources; the hook adds numbered-series support files
-          # before the aggregate tracked-source patch is applied.
-          if [ -d xnu/d2s ]; then
-            cp -R xnu/d2s dxb/d2s-source
-            cp xnu/d2s/xnu_core_changes.patch dxb/patches/0000-d2s-core-changes.patch
-          else
-            rm -f dxb/patches/0005-d2s-stage-sources.sh
-          fi
-          # Apply the D2S aggregate before dxb's built-in sed patches touch the
-          # same XNU files; otherwise git apply skips the entire aggregate.
-          python3 - <<'PY'
-          from pathlib import Path
-
-          build = Path("dxb/build.sh")
-          text = build.read_text()
-          marker = "    # xnu headers patch\n"
-          injected = """    if [[ -f "${WORK_DIR}/patches/0000-d2s-core-changes.patch" ]]; then
-              if [[ "${MACOS_VERSION}" != "13.5" ]]; then
-                  echo "D2S sources require XNU 8796.141.3 (macOS 13.5)." >&2
-                  exit 1
-              fi
-              (
-                  cd "${WORK_DIR}/xnu" &&
-                  bash "${WORK_DIR}/patches/0005-d2s-stage-sources.sh" &&
-                  git -c apply.whitespace=nowarn apply --check "${WORK_DIR}/patches/0000-d2s-core-changes.patch" &&
-                  git -c apply.whitespace=nowarn apply "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
-              )
-              rm -f "${WORK_DIR}/patches/0005-d2s-stage-sources.sh"
-              rm -f "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
-          fi
-
-          """
-          if text.count(marker) != 1:
-              raise SystemExit("Could not locate the XNU patch insertion point in dxb/build.sh")
-          build.write_text(text.replace(marker, injected + marker))
-          PY
+          # Keep the shared A5XELTE/DreamLTE workflow free of the D2S-only
+          # source overlay and numbered target patches.
+          rm -f dxb/patches/*-d2s-*
           # libfirehose_kernel is built arm64e-only; the SWEET kernel is plain arm64
           if [ "$MACHINE_CONFIG" = A5XELTE ]; then
             # Cortex-A53 (Exynos7580 / Exynos8895) is ARMv8.0: Xcode's default

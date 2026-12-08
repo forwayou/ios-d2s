@@ -86,6 +86,29 @@ This guide documents the full architecture, current progress, build system, and 
 
 ## 5. Build Commands
 
+### Reproducible XNU kernel build (GitHub Actions)
+
+Use **Actions → XNU D2S kernel → Run workflow** or push XNU/D2S source changes
+to `main`, `d2s-bringup`, or `d2s-smp`. The workflow fixes the build to
+macOS 15, Xcode 16, XNU `8796.141.3` (macOS 13.5), and the DEVELOPMENT/ARM64
+configuration. XNU has no separate `d2s` machine-config name in this tree:
+the build uses `A5XELTE` as its shared base, then applies the Note 10+
+`D2S` board overrides and stages `xnu/d2s/` plus
+`xnu/d2s/xnu_core_changes.patch`. The verifier rejects a missing D2S board
+profile, source registration, compiled D2S objects, or ARM64 kernel marker.
+
+On success, download the **`xnu-kernel-d2s`** artifact. It contains
+`kernel.development.d2s`, `BUILD_INFO.txt`, `D2S_PATCHES.txt`,
+`D2S_OVERLAY_FILES.txt`, and `SHA256SUMS`. For example:
+
+```bash
+gh run download RUN_ID -n xnu-kernel-d2s -D xnu/out-d2s
+```
+
+This produces a verified D2S XNU kernel artifact, not a Samsung boot image.
+It does not establish that the kernel boots on hardware or that Wi-Fi,
+DHCP, DNS, or Internet access works.
+
 ### Quick One-Step Build
 To compile the shim loader, build the device tree, pack the payload, and output a flashable Samsung boot image in one command:
 

@@ -10,6 +10,31 @@ for component in bsd iokit; do
     cp -R "${source_root}/${component}/." "${component}/"
 done
 
+python3 - <<'PY'
+import hashlib
+from pathlib import Path
+
+source_root = Path("../d2s-source")
+verified = 0
+manifest = []
+for component in ("bsd", "iokit"):
+    source_dir = source_root / component
+    target_dir = Path(component)
+    sources = sorted(path for path in source_dir.rglob("*") if path.is_file())
+    if not sources:
+        raise SystemExit(f"D2S overlay component is empty: {source_dir}")
+    for source in sources:
+        target = target_dir / source.relative_to(source_dir)
+        if not target.is_file() or source.read_bytes() != target.read_bytes():
+            raise SystemExit(f"D2S overlay copy mismatch: {source} -> {target}")
+        relative = f"{component}/{source.relative_to(source_dir).as_posix()}"
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        manifest.append(f"{digest}  {relative}")
+        verified += 1
+Path("../d2s-overlay-manifest.txt").write_text("\n".join(manifest) + "\n")
+print(f"D2S overlay copy verified byte-for-byte: {verified} files")
+PY
+
 # The aggregate patch covers edits to tracked XNU files. Seed source files that
 # the numbered series adds separately, applying only those file sections so
 # overlapping historical edits do not block the aggregate.
