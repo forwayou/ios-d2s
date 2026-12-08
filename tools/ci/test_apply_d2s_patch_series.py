@@ -139,6 +139,65 @@ class ApplyD2SPatchSeriesTests(unittest.TestCase):
                 {"iokit/Kernel/arm/SweetFramebuffer.cpp"},
             )
 
+    def test_accepts_explicit_d2s_touch_status_equivalent(self):
+        path = self.root / "bsd/dev/a5xelte_touch.c"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            '#if defined(D2S)\n\t(void)PE_parse_boot_argn("d2sfb_scale", &s8ts_scale, sizeof(s8ts_scale));\n'
+            "\t/* sec_ts: 0x20 = application mode, 0x10 = boot loader. Report, do not\n"
+            "\t * stop: the loader probe logs the same read before XNU. */\n"
+            "\tif (!s8ts_cmd_read(0x55, b, 1)) {                      /* BOOT_STATUS */\n"
+            "#else\n"
+            "\tif (!s8ts_cmd_read(0x55, b, 1) || b[0] != 0x20) {     /* BOOT_STATUS */\n"
+            "#endif\n"
+            '\tprintf("S8 TOUCH: S6SY771 boot status %#x (0x20 = app mode)\\n", b[0]);\n'
+        )
+        hunk = b"""diff --git a/bsd/dev/a5xelte_touch.c b/bsd/dev/a5xelte_touch.c
+--- a/bsd/dev/a5xelte_touch.c
++++ b/bsd/dev/a5xelte_touch.c
+@@ -1,2 +1,7 @@
+ context
++#if defined(D2S)
++/* S6SY771 reports a different boot status; only require the read. */
++if (!s8ts_cmd_read(0x55, b, 1)) {                      /* BOOT_STATUS */
++#else
++#endif
+ end
+"""
+        self.assertEqual(
+            apply_required_patch(
+                self.root,
+                hunk,
+                "0125-d2s-note10-board.patch",
+                {"bsd/dev/a5xelte_touch.c"},
+            ),
+            "OVERLAY_EQUIVALENT",
+        )
+
+    def test_rejects_unrecognized_d2s_touch_status_variant(self):
+        path = self.root / "bsd/dev/a5xelte_touch.c"
+        path.parent.mkdir(parents=True)
+        path.write_text("unrelated\n")
+        hunk = b"""diff --git a/bsd/dev/a5xelte_touch.c b/bsd/dev/a5xelte_touch.c
+--- a/bsd/dev/a5xelte_touch.c
++++ b/bsd/dev/a5xelte_touch.c
+@@ -1,2 +1,7 @@
+ context
++#if defined(D2S)
++/* S6SY771 reports a different boot status; only require the read. */
++if (!s8ts_cmd_read(0x55, b, 1)) {                      /* BOOT_STATUS */
++#else
++#endif
+ end
+"""
+        with self.assertRaisesRegex(PatchApplyError, "verified in the D2S overlay"):
+            apply_required_patch(
+                self.root,
+                hunk,
+                "0125-d2s-note10-board.patch",
+                {"bsd/dev/a5xelte_touch.c"},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

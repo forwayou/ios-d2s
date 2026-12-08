@@ -97,22 +97,40 @@ def added_lines_are_present(root, path, hunk):
 
 
 def known_overlay_equivalent(root, patch_name, path, hunk):
-    if (
-        patch_name != "0125-d2s-note10-board.patch"
-        or path != "iokit/Kernel/arm/SweetFramebuffer.cpp"
-        or hunk_added_lines(hunk)
-        != [b"#if defined(D2S)", b"\tstep = 7;", b"#endif"]
-    ):
+    if patch_name != "0125-d2s-note10-board.patch":
         return False
 
     source = (root / path).read_text()
-    required = (
-        "#if defined(D2S)\n\t\tif (step == 0) {",
-        "\t\t\tfb->fFadeStep = 7;",
-        "\t\t\tmemset((void *)fb->fPixels, 0, (size_t)fb->fHeight * fb->fRowBytes);",
-        "\t\tIOLockUnlock(fb->fLock);\n\t\tsender->setTimeoutUS(SWEET_FB_VSYNC_US);\n\t\treturn;\n#endif",
-    )
-    return all(fragment in source for fragment in required)
+    additions = hunk_added_lines(hunk)
+    if (
+        path == "iokit/Kernel/arm/SweetFramebuffer.cpp"
+        and additions == [b"#if defined(D2S)", b"\tstep = 7;", b"#endif"]
+    ):
+        required = (
+            "#if defined(D2S)\n\t\tif (step == 0) {",
+            "\t\t\tfb->fFadeStep = 7;",
+            "\t\t\tmemset((void *)fb->fPixels, 0, (size_t)fb->fHeight * fb->fRowBytes);",
+            "\t\tIOLockUnlock(fb->fLock);\n\t\tsender->setTimeoutUS(SWEET_FB_VSYNC_US);\n\t\treturn;\n#endif",
+        )
+        return all(fragment in source for fragment in required)
+
+    if (
+        path == "bsd/dev/a5xelte_touch.c"
+        and b"/* S6SY771 reports a different boot status; only require the read. */"
+        in additions
+        and b"if (!s8ts_cmd_read(0x55, b, 1)) {                      /* BOOT_STATUS */"
+        in additions
+    ):
+        required = (
+            '#if defined(D2S)\n\t(void)PE_parse_boot_argn("d2sfb_scale", &s8ts_scale, sizeof(s8ts_scale));',
+            "\t/* sec_ts: 0x20 = application mode, 0x10 = boot loader. Report, do not\n"
+            "\t * stop: the loader probe logs the same read before XNU. */\n"
+            "\tif (!s8ts_cmd_read(0x55, b, 1)) {                      /* BOOT_STATUS */",
+            "\tif (!s8ts_cmd_read(0x55, b, 1) || b[0] != 0x20) {     /* BOOT_STATUS */\n#endif",
+            'printf("S8 TOUCH: S6SY771 boot status %#x (0x20 = app mode)\\n", b[0]);',
+        )
+        return all(fragment in source for fragment in required)
+    return False
 
 
 def apply_required_patch(root, patch_data, patch_name, overlay_paths=frozenset()):
