@@ -103,6 +103,9 @@ for source in "${support_files[@]}"; do
         exit 1
     fi
     for patch in ${patches}; do
+        if [[ "${patch}" == *-d2s-*.patch ]]; then
+            continue
+        fi
         if [[ "${source}" == "bsd/dev/sweet_ufs.c" &&
             "${patch}" == *"/0124-dreamlte-s8.patch" ]]; then
             continue
