@@ -33,7 +33,10 @@ jobs:
 
       - name: Validate D2S build gates
         run: |
-          python3 -m unittest tools.ci.test_verify_d2s_xnu_build -v
+          python3 -m unittest \
+            tools.ci.test_apply_d2s_patch_series \
+            tools.ci.test_verify_d2s_xnu_build -v
+          python3 -m py_compile tools/ci/apply_d2s_patch_series.py
           bash -n xnu/patches/0005-d2s-stage-sources.sh
 
       - name: Install build dependencies and select Xcode 16
@@ -74,6 +77,7 @@ jobs:
           test "$(git -C dxb rev-parse HEAD)" = "$DXB_SHA"
           cp xnu/patches/*.patch dxb/patches/
           cp xnu/patches/*.sh dxb/patches/
+          cp tools/ci/apply_d2s_patch_series.py dxb/apply_d2s_patch_series.py
           test -s xnu/d2s/xnu_core_changes.patch
           cp -R xnu/d2s dxb/d2s-source
           cp xnu/d2s/xnu_core_changes.patch dxb/patches/0000-d2s-core-changes.patch
@@ -130,29 +134,11 @@ jobs:
               '        done',
           ]) + "\n"
           new_loop = "\n".join([
-              '        D2S_PATCH_STATUS="${WORK_DIR}/d2s-patch-status.txt"',
-              '        : > "${D2S_PATCH_STATUS}"',
-              '        for PATCH in "${PATCH_DIR}"/*.patch; do',
-              '            PATCH_NAME="$(basename "${PATCH}")"',
-              '            if APPLY_CHECK=$(git apply --check "$PATCH" 2>&1); then',
-              '                running "Applying patch: ${PATCH}"',
-              '                git apply "$PATCH"',
-              '                if grep -Fqx "${PATCH_NAME}" "${WORK_DIR}/d2s-patches-required.txt"; then',
-              "                    printf 'APPLIED %s\\n' \"${PATCH_NAME}\" >> \"${D2S_PATCH_STATUS}\"",
-              '                fi',
-              '            else',
-              '                if grep -Fqx "${PATCH_NAME}" "${WORK_DIR}/d2s-patches-required.txt"; then',
-              '                    if git apply --reverse --check "$PATCH" >/dev/null 2>&1; then',
-              "                        printf 'ALREADY_APPLIED %s\\n' \"${PATCH_NAME}\" >> \"${D2S_PATCH_STATUS}\"",
-              '                    else',
-              '                        error "Required D2S patch failed to apply: ${PATCH_NAME}: ${APPLY_CHECK}"',
-              '                        exit 1',
-              '                    fi',
-              '                else',
-              '                    warning "Skipping patch ${PATCH} (already upstream, previously applied, or malformed): ${APPLY_CHECK}"',
-              '                fi',
-              '            fi',
-              '        done',
+              '        python3 "${WORK_DIR}/apply_d2s_patch_series.py" \\',
+              '            --xnu "${WORK_DIR}/xnu" \\',
+              '            --patch-dir "${PATCH_DIR}" \\',
+              '            --required-patches "${WORK_DIR}/d2s-patches-required.txt" \\',
+              '            --status "${WORK_DIR}/d2s-patch-status.txt"',
           ]) + "\n"
           if text.count(old_loop) != 1:
               raise SystemExit("Could not locate the pinned patch loop for strict D2S patch checks.")
