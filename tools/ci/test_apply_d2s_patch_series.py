@@ -11,6 +11,8 @@ from tools.ci.apply_d2s_patch_series import (
     PatchApplyError,
     added_lines_are_present,
     apply_required_patch,
+    apply_series,
+    known_aggregate_equivalent,
     known_overlay_equivalent,
     overlay_paths_from_manifest,
     patch_hunks,
@@ -29,6 +31,22 @@ index 1111111..2222222 100644
 -before two
 +after two
  tail
+"""
+
+ORDERED_FIRST = b"""diff --git a/board.txt b/board.txt
+--- a/board.txt
++++ b/board.txt
+@@ -1 +1 @@
+-base
++staged
+"""
+
+ORDERED_SECOND = b"""diff --git a/board.txt b/board.txt
+--- a/board.txt
++++ b/board.txt
+@@ -1 +1 @@
+-staged
++final
 """
 
 
@@ -92,6 +110,117 @@ class ApplyD2SPatchSeriesTests(unittest.TestCase):
         )
         status = apply_required_patch(self.root, PATCH, "0131-d2s-test.patch")
         self.assertEqual(status, "CONTENT_VERIFIED")
+
+    def test_accepts_aggregated_d2s_exec_environment_implementation(self):
+        path = self.root / "bsd/kern/kern_exec.c"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            'if (PE_parse_boot_argn("d2senv", rule, sizeof(rule)))\n'
+            "d2s_files_wait(20000)\n"
+            "hakios_mali_ready()\n"
+            "while (pos < n && rule[pos] != ',')\n"
+            'static const char dyld_insert[] = "DYLD_INSERT_LIBRARIES=";\n'
+            "bool done = d2s_files_wait(15000);\n"
+            "vnode_lookup(one, 0, &vp, vfs_context_current()) != 0\n"
+            "int error = exec_add_user_string(imgp, CAST_USER_ADDR_T(var), UIO_SYSSPACE, TRUE);\n"
+            "imgp->ip_argspace -= ptr_size;\n"
+            "imgp->ip_envc++;\n"
+            "error = d2s_exec_env(imgp, new_ptr_size);\n"
+            "goto bad;\n"
+        )
+        hunk = b"""diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1,2 +1,4 @@
+ context
++static int
++d2s_exec_env(struct image_params *imgp, int ptr_size)
+ end
+"""
+        self.assertTrue(
+            known_aggregate_equivalent(
+                self.root,
+                "0133-d2s-boot-files-and-env.patch",
+                "bsd/kern/kern_exec.c",
+                hunk,
+            )
+        )
+        self.assertEqual(
+            apply_required_patch(
+                self.root, hunk, "0133-d2s-boot-files-and-env.patch"
+            ),
+            "CONTENT_VERIFIED",
+        )
+
+    def test_apply_series_runs_only_required_d2s_patches_in_order(self):
+        patch_dir = self.root / "d2s-patches"
+        patch_dir.mkdir()
+        (patch_dir / "0125-d2s-first.patch").write_bytes(ORDERED_FIRST)
+        (patch_dir / "0126-d2s-second.patch").write_bytes(ORDERED_SECOND)
+        (self.root / "board.txt").write_text("base\n")
+        overlay_file = self.root / "overlay.txt"
+        overlay_file.write_text("verified overlay\n")
+        digest = hashlib.sha256(overlay_file.read_bytes()).hexdigest()
+        manifest = self.root / "overlay-manifest.txt"
+        manifest.write_text(f"{digest}  overlay.txt\n")
+        status = self.root / "patch-status.txt"
+
+        apply_series(
+            self.root,
+            patch_dir,
+            {"0125-d2s-first.patch", "0126-d2s-second.patch"},
+            status,
+            manifest,
+        )
+
+        self.assertEqual((self.root / "board.txt").read_text(), "final\n")
+        self.assertEqual(
+            status.read_text(),
+            "APPLIED 0125-d2s-first.patch\nAPPLIED 0126-d2s-second.patch\n",
+        )
+
+    def test_apply_series_rejects_non_d2s_patch_before_applying_anything(self):
+        patch_dir = self.root / "d2s-patches"
+        patch_dir.mkdir()
+        (patch_dir / "0125-d2s-first.patch").write_bytes(ORDERED_FIRST)
+        (patch_dir / "0003-sweet-board.patch").write_bytes(b"not a patch")
+        (self.root / "board.txt").write_text("base\n")
+        overlay_file = self.root / "overlay.txt"
+        overlay_file.write_text("verified overlay\n")
+        digest = hashlib.sha256(overlay_file.read_bytes()).hexdigest()
+        manifest = self.root / "overlay-manifest.txt"
+        manifest.write_text(f"{digest}  overlay.txt\n")
+        status = self.root / "patch-status.txt"
+
+        with self.assertRaisesRegex(PatchApplyError, "unexpected=.*0003-sweet-board"):
+            apply_series(
+                self.root,
+                patch_dir,
+                {"0125-d2s-first.patch"},
+                status,
+                manifest,
+            )
+
+        self.assertEqual((self.root / "board.txt").read_text(), "base\n")
+        self.assertFalse(status.exists())
+
+    def test_rejects_aggregate_missing_exec_environment_features(self):
+        path = self.root / "bsd/kern/kern_exec.c"
+        path.parent.mkdir(parents=True)
+        path.write_text("d2s_exec_env\n")
+        hunk = b"""diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1,2 +1,4 @@
+ context
++static int
++d2s_exec_env(struct image_params *imgp, int ptr_size)
+ end
+"""
+        with self.assertRaisesRegex(PatchApplyError, "neither applicable nor"):
+            apply_required_patch(
+                self.root, hunk, "0133-d2s-boot-files-and-env.patch"
+            )
 
     def test_accepts_explicit_d2s_framebuffer_equivalent(self):
         path = self.root / "iokit/Kernel/arm/SweetFramebuffer.cpp"

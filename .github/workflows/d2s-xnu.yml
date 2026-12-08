@@ -20,6 +20,8 @@ env:
   DXB_REPO: https://github.com/blacktop/darwin-xnu-build
   DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
   MACOS_VERSION: "13.5"
+  XNU_COMMIT: 1b191cb58250d0705d8a51287127505aa4bc0789
+  XNU_TREE: 5c0fc728332a322c2fb8fde61dfc6152a34c9ad6
   KERNEL_CONFIG: DEVELOPMENT
   ARCH_CONFIG: ARM64
   MACHINE_CONFIG: A5XELTE
@@ -76,18 +78,23 @@ jobs:
           git -C dxb checkout -q FETCH_HEAD
           test "$(git -C dxb rev-parse HEAD)" = "$DXB_SHA"
           cp xnu/patches/*.patch dxb/patches/
-          cp xnu/patches/*.sh dxb/patches/
+          cp xnu/patches/0019-stage-libpthread.sh dxb/patches/
+          cp xnu/patches/0020-stage-bearssl.sh dxb/patches/
+          cp xnu/patches/0026-stage-hfs.sh dxb/patches/
+          cp xnu/patches/0005-d2s-stage-sources.sh dxb/d2s-stage-sources.sh
           cp tools/ci/apply_d2s_patch_series.py dxb/apply_d2s_patch_series.py
           test -s xnu/d2s/xnu_core_changes.patch
           cp -R xnu/d2s dxb/d2s-source
           cp xnu/d2s/xnu_core_changes.patch dxb/patches/0000-d2s-core-changes.patch
-          test -s dxb/patches/0005-d2s-stage-sources.sh
+          test -s dxb/d2s-stage-sources.sh
           test -s dxb/patches/0124-dreamlte-s8.patch
           test -s dxb/patches/0125-d2s-note10-board.patch
-          # 0124 is only a donor for staging legacy support sources; it is not
-          # a D2S patch and must not be applied as a DreamLTE configuration.
+          mkdir -p dxb/d2s-patches
+          cp xnu/patches/*-d2s-*.patch dxb/d2s-patches/
+          # Keep the full set in dxb/patches for source staging; only this
+          # isolated directory is passed to the D2S patch applier.
           : > dxb/d2s-patches-required.txt
-          for patch in xnu/patches/*-d2s-*.patch; do
+          for patch in dxb/d2s-patches/*.patch; do
             basename "$patch" >> dxb/d2s-patches-required.txt
           done
           sort -o dxb/d2s-patches-required.txt dxb/d2s-patches-required.txt
@@ -106,15 +113,20 @@ jobs:
                   echo "D2S requires XNU 8796.141.3 with the A5XELTE base config and D2S overrides." >&2
                   exit 1
               fi
+              actual_commit=$(git -C "${WORK_DIR}/xnu" rev-parse HEAD)
+              actual_tree=$(git -C "${WORK_DIR}/xnu" rev-parse 'HEAD^{tree}')
+              if [[ "${actual_commit}" != "${XNU_COMMIT}" || "${actual_tree}" != "${XNU_TREE}" ]]; then
+                  echo "Unexpected XNU checkout: commit=${actual_commit} tree=${actual_tree}" >&2
+                  echo "Expected XNU commit=${XNU_COMMIT} tree=${XNU_TREE}" >&2
+                  exit 1
+              fi
+              echo "Verified XNU commit ${actual_commit}, tree ${actual_tree}"
               (
                   cd "${WORK_DIR}/xnu" &&
-                  bash "${WORK_DIR}/patches/0005-d2s-stage-sources.sh" &&
-                  rm -f "${WORK_DIR}/patches/0124-dreamlte-s8.patch" &&
+                  bash "${WORK_DIR}/d2s-stage-sources.sh" &&
                   git -c apply.whitespace=nowarn apply --check "${WORK_DIR}/patches/0000-d2s-core-changes.patch" &&
                   git -c apply.whitespace=nowarn apply "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
               )
-              rm -f "${WORK_DIR}/patches/0005-d2s-stage-sources.sh"
-              rm -f "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
           fi
 
           """
@@ -136,7 +148,7 @@ jobs:
           new_loop = "\n".join([
               '        python3 "${WORK_DIR}/apply_d2s_patch_series.py" \\',
               '            --xnu "${WORK_DIR}/xnu" \\',
-              '            --patch-dir "${PATCH_DIR}" \\',
+              '            --patch-dir "${WORK_DIR}/d2s-patches" \\',
               '            --required-patches "${WORK_DIR}/d2s-patches-required.txt" \\',
               '            --overlay-manifest "${WORK_DIR}/d2s-overlay-manifest.txt" \\',
               '            --status "${WORK_DIR}/d2s-patch-status.txt"',
@@ -150,7 +162,7 @@ jobs:
           # from the D2S patch, not from compiler tuning or the shared base name.
           sed -i '' "s/ARCHS=\"x86_64 arm64e\" VALID_ARCHS=\"x86_64 arm64e\"/ARCHS=arm64 VALID_ARCHS=arm64 OTHER_CFLAGS='-mkernel -nostdinc -Wno-packed -mcpu=cortex-a53 -march=armv8-a+crypto'/" dxb/build.sh
           grep -q "VALID_ARCHS=arm64 OTHER_CFLAGS='-mkernel -nostdinc -Wno-packed -mcpu=cortex-a53" dxb/build.sh
-          ls dxb/patches
+          ls dxb/d2s-patches
 
       - name: Build D2S XNU kernel
         working-directory: dxb

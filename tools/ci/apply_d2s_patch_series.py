@@ -207,6 +207,32 @@ def known_overlay_equivalent(root, patch_name, path, hunk):
     return required is not None and all(fragment in source for fragment in required)
 
 
+def known_aggregate_equivalent(root, patch_name, path, hunk):
+    if (
+        patch_name != "0133-d2s-boot-files-and-env.patch"
+        or path != "bsd/kern/kern_exec.c"
+        or b'd2s_exec_env(struct image_params *imgp, int ptr_size)' not in hunk_added_lines(hunk)
+    ):
+        return False
+
+    source = (root / path).read_text()
+    required = (
+        'if (PE_parse_boot_argn("d2senv", rule, sizeof(rule)))',
+        "d2s_files_wait(20000)",
+        "hakios_mali_ready()",
+        "while (pos < n && rule[pos] != ',')",
+        'static const char dyld_insert[] = "DYLD_INSERT_LIBRARIES=";',
+        "bool done = d2s_files_wait(15000);",
+        "vnode_lookup(one, 0, &vp, vfs_context_current()) != 0",
+        "int error = exec_add_user_string(imgp, CAST_USER_ADDR_T(var), UIO_SYSSPACE, TRUE);",
+        "imgp->ip_argspace -= ptr_size;",
+        "imgp->ip_envc++;",
+        "error = d2s_exec_env(imgp, new_ptr_size);",
+        "goto bad;",
+    )
+    return all(fragment in source for fragment in required)
+
+
 def apply_required_patch(root, patch_data, patch_name, overlay_paths=frozenset()):
     hunks = patch_hunks(patch_data, patch_name)
     applied_any = False
@@ -249,6 +275,13 @@ def apply_required_patch(root, patch_data, patch_name, overlay_paths=frozenset()
                     f"explicit D2S behavior is present in {path}"
                 )
                 continue
+            if known_aggregate_equivalent(root, patch_name, path, hunk):
+                content_verified = True
+                print(
+                    f"CONTENT_VERIFIED {patch_name} hunk {hunk_number}: "
+                    f"the aggregated XNU source contains the enhanced D2S exec environment implementation"
+                )
+                continue
             detail = forward.stderr.strip() or reverse.stderr.strip()
             raise PatchApplyError(
                 f"{patch_name} hunk {hunk_number} is neither applicable "
@@ -281,33 +314,32 @@ def overlay_paths_from_manifest(xnu, manifest_path):
 
 
 def apply_series(xnu, patch_dir, required_names, status_path, overlay_manifest):
+    invalid_names = sorted(
+        name
+        for name in required_names
+        if not re.fullmatch(r"\d{4}-d2s-[A-Za-z0-9._-]+\.patch", name)
+    )
+    if invalid_names:
+        raise PatchApplyError(f"required patch list contains non-D2S names: {invalid_names}")
+
+    patches = sorted(patch_dir.glob("*.patch"))
+    actual_names = {patch.name for patch in patches}
+    missing = sorted(required_names - actual_names)
+    unexpected = sorted(actual_names - required_names)
+    if missing or unexpected:
+        raise PatchApplyError(
+            f"D2S patch directory mismatch (missing={missing}, unexpected={unexpected})"
+        )
+
     overlay_paths = overlay_paths_from_manifest(xnu, overlay_manifest)
     patch_status = {}
-    for patch in sorted(patch_dir.glob("*.patch")):
-        if patch.name in required_names:
-            patch_status[patch.name] = apply_required_patch(
-                xnu, patch.read_bytes(), patch.name, overlay_paths
-            )
-            print(f"{patch_status[patch.name]} {patch.name}")
-            continue
+    for index, patch in enumerate(patches, start=1):
+        print(f"Applying D2S patch {index}/{len(patches)}: {patch.name}")
+        patch_status[patch.name] = apply_required_patch(
+            xnu, patch.read_bytes(), patch.name, overlay_paths
+        )
+        print(f"{patch_status[patch.name]} {patch.name}")
 
-        check = git_apply(xnu, patch.read_bytes(), check=True)
-        if check.returncode == 0:
-            applied = git_apply(xnu, patch.read_bytes())
-            if applied.returncode != 0:
-                raise PatchApplyError(
-                    f"{patch.name}: apply failed: {applied.stderr.strip()}"
-                )
-            print(f"Applying patch: {patch}")
-        else:
-            print(
-                f"Skipping patch {patch} (already upstream, previously "
-                f"applied, or malformed): {check.stderr.strip()}"
-            )
-
-    missing = sorted(required_names - set(patch_status))
-    if missing:
-        raise PatchApplyError(f"required D2S patches were not found: {missing}")
     status_path.write_text(
         "".join(f"{patch_status[name]} {name}\n" for name in sorted(patch_status))
     )
@@ -322,7 +354,10 @@ def main():
     parser.add_argument("--overlay-manifest", type=Path, required=True)
     args = parser.parse_args()
 
-    required_names = set(args.required_patches.read_text().splitlines())
+    required_lines = args.required_patches.read_text().splitlines()
+    required_names = set(required_lines)
+    if len(required_lines) != len(required_names):
+        raise SystemExit("required D2S patch manifest contains duplicate names")
     if not required_names:
         raise SystemExit("required D2S patch manifest is empty")
     try:
