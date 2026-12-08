@@ -40,6 +40,7 @@ PY
 # overlapping historical edits do not block the aggregate.
 support_files=(
     bsd/dev/sweet_sample.c
+    bsd/dev/a5xelte_emmc.c
     bsd/dev/sweet_ufs.c
     bsd/pthread/sweet_pthread_compat.h
     bsd/pthread/sweet_pthread_init.c
