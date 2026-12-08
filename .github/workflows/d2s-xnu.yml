@@ -80,12 +80,14 @@ jobs:
           test -s dxb/patches/0005-d2s-stage-sources.sh
           test -s dxb/patches/0124-dreamlte-s8.patch
           test -s dxb/patches/0125-d2s-note10-board.patch
-          printf '%s\n' 0124-dreamlte-s8.patch > dxb/d2s-patches-required.txt
+          # 0124 is only a donor for staging legacy support sources; it is not
+          # a D2S patch and must not be applied as a DreamLTE configuration.
+          : > dxb/d2s-patches-required.txt
           for patch in xnu/patches/*-d2s-*.patch; do
             basename "$patch" >> dxb/d2s-patches-required.txt
           done
           sort -o dxb/d2s-patches-required.txt dxb/d2s-patches-required.txt
-          test "$(wc -l < dxb/d2s-patches-required.txt | tr -d ' ')" = 11
+          test "$(wc -l < dxb/d2s-patches-required.txt | tr -d ' ')" = 10
 
           # Apply the aggregate before darwin-xnu-build's bootstrap sed edits,
           # then make required D2S-series patches fail closed instead of skip.
@@ -103,6 +105,7 @@ jobs:
               (
                   cd "${WORK_DIR}/xnu" &&
                   bash "${WORK_DIR}/patches/0005-d2s-stage-sources.sh" &&
+                  rm -f "${WORK_DIR}/patches/0124-dreamlte-s8.patch" &&
                   git -c apply.whitespace=nowarn apply --check "${WORK_DIR}/patches/0000-d2s-core-changes.patch" &&
                   git -c apply.whitespace=nowarn apply "${WORK_DIR}/patches/0000-d2s-core-changes.patch"
               )

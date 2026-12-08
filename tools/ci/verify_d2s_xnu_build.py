@@ -85,8 +85,9 @@ def verify_target(args):
         ):
             fail(f"the D2S overlay object {stem} was not compiled")
 
-    expected_patches = {"0124-dreamlte-s8.patch"}
-    expected_patches.update(path.name for path in args.patch_source.glob("*-d2s-*.patch"))
+    expected_patches = {
+        path.name for path in args.patch_source.glob("*-d2s-*.patch")
+    }
     require_file(args.required_patches, "required D2S patch manifest")
     required_patches = {
         line.strip()

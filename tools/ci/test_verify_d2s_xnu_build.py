@@ -85,9 +85,8 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
                 relative = f"{component}/{source.relative_to(source_dir).as_posix()}"
                 overlay_entries.append(f"{digest}  {relative}")
         self.overlay_manifest.write_text("\n".join(overlay_entries) + "\n")
-        patch_names = ["0124-dreamlte-s8.patch"]
-        patch_names.extend(f"01{number}-d2s-test.patch" for number in range(25, 35))
-        for name in patch_names[1:]:
+        patch_names = [f"01{number}-d2s-test.patch" for number in range(25, 35)]
+        for name in patch_names:
             (self.patch_source / name).write_text("test patch\n")
         self.required_patches.write_text("\n".join(sorted(patch_names)) + "\n")
         self.patch_status.write_text(
@@ -167,7 +166,7 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         self.assertFalse((self.out / "kernel.development.d2s").exists())
 
     def test_rejects_unapplied_d2s_patch(self):
-        self.patch_status.write_text("APPLIED 0124-dreamlte-s8.patch\n")
+        self.patch_status.write_text("APPLIED 0125-d2s-test.patch\n")
         result = self.run_verifier()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not all required D2S patches were applied", result.stderr)
