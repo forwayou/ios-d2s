@@ -138,6 +138,7 @@ jobs:
               '            --xnu "${WORK_DIR}/xnu" \\',
               '            --patch-dir "${PATCH_DIR}" \\',
               '            --required-patches "${WORK_DIR}/d2s-patches-required.txt" \\',
+              '            --overlay-manifest "${WORK_DIR}/d2s-overlay-manifest.txt" \\',
               '            --status "${WORK_DIR}/d2s-patch-status.txt"',
           ]) + "\n"
           if text.count(old_loop) != 1:

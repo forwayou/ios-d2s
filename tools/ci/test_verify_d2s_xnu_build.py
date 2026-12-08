@@ -172,6 +172,18 @@ class VerifyD2SXNUBuildTests(unittest.TestCase):
         self.assertIn("not all required D2S patches were applied", result.stderr)
         self.assertFalse((self.out / "kernel.development.d2s").exists())
 
+    def test_accepts_overlay_verified_d2s_patch(self):
+        names = sorted(self.patch_source.glob("*.patch"))
+        self.patch_status.write_text(
+            "\n".join(
+                f"{'OVERLAY_VERIFIED' if index == 0 else 'APPLIED'} {path.name}"
+                for index, path in enumerate(names)
+            )
+            + "\n"
+        )
+        result = self.run_verifier()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_changed_overlay_manifest(self):
         self.overlay_manifest.write_text("0" * 64 + "  bsd/b2l_hakios_net.c\n")
         result = self.run_verifier()

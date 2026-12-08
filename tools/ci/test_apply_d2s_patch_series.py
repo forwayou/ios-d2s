@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Tests for idempotent application of required D2S patch hunks."""
 
+import hashlib
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from tools.ci.apply_d2s_patch_series import PatchApplyError, apply_required_patch
+from tools.ci.apply_d2s_patch_series import (
+    PatchApplyError,
+    apply_required_patch,
+    overlay_paths_from_manifest,
+)
 
 
 PATCH = b"""diff --git a/board.txt b/board.txt
@@ -51,6 +56,22 @@ class ApplyD2SPatchSeriesTests(unittest.TestCase):
         with self.assertRaisesRegex(PatchApplyError, "neither applicable nor"):
             apply_required_patch(self.root, PATCH, "0125-d2s-test.patch")
         self.assertEqual((self.root / "board.txt").read_text(), "unrelated\n")
+
+    def test_accepts_overlay_hunk_only_when_manifest_hash_matches(self):
+        overlay_file = self.root / "board.txt"
+        overlay_file.write_text("later D2S implementation\n")
+        digest = hashlib.sha256(overlay_file.read_bytes()).hexdigest()
+        manifest = self.root / "overlay-manifest.txt"
+        manifest.write_text(f"{digest}  board.txt\n")
+        paths = overlay_paths_from_manifest(self.root, manifest)
+        self.assertEqual(
+            apply_required_patch(self.root, PATCH, "0125-d2s-test.patch", paths),
+            "OVERLAY_VERIFIED",
+        )
+
+        manifest.write_text(f"{'0' * 64}  board.txt\n")
+        with self.assertRaisesRegex(PatchApplyError, "differs from its manifest"):
+            overlay_paths_from_manifest(self.root, manifest)
 
 
 if __name__ == "__main__":

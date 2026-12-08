@@ -103,7 +103,11 @@ def verify_target(args):
     patch_status = {}
     for line in args.patch_status.read_text().splitlines():
         status, separator, name = line.partition(" ")
-        if not separator or status not in {"APPLIED", "ALREADY_APPLIED"}:
+        if not separator or status not in {
+            "APPLIED",
+            "ALREADY_APPLIED",
+            "OVERLAY_VERIFIED",
+        }:
             fail(f"invalid patch application record: {line!r}")
         if name in patch_status:
             fail(f"duplicate patch application record: {name}")
@@ -160,7 +164,7 @@ def verify_target(args):
         "XNU configuration: DEVELOPMENT / ARM64",
         "Shared XNU MACHINE_CONFIG: A5XELTE",
         "D2S board overrides: verified in patched A5XELTE.h",
-        f"Required shared/D2S patches applied or verified already applied: {len(expected_patches)}",
+        f"Required shared/D2S patches applied or verified against the D2S overlay: {len(expected_patches)}",
         f"D2S overlay files copied byte-for-byte and inventoried: {len(expected_overlay)}",
         "D2S BSD/IOKit registrations and compiled B2LWifi/D2SGPU objects: verified",
         f"darwin-xnu-build revision: {os.environ.get('DXB_SHA', 'not recorded')}",
